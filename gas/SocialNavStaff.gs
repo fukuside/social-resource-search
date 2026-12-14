@@ -3,7 +3,7 @@ function socialNavRead(request) {
   try {
     switch (params.action || 'search') {
       case 'ping':
-        return jsonOutput({ok: true, message: 'pong', version: 'editable-support-notes-v1'});
+        return jsonOutput({ok: true, message: 'pong', version: 'update-memo-history-v1'});
       case 'publicUpdates':
         return jsonOutput(socialNavPublicUpdates_());
       case 'search': {
@@ -20,8 +20,8 @@ function socialNavRead(request) {
         if (!result.ok || result.item?.deletionReason === 'intake') {
           return jsonOutput({ok: false, error: '資料が見つかりません。'});
         }
-        const memoLogs = socialNavDeleted_(result.item) ? [] : socialNavPublicUpdates_(String(params.fileId)).entries
-          .map(entry => ({logId: entry.updateId, memo: entry.message, createdAt: entry.publishedAt, createdBy: entry.displayName}));
+        const memoLogs = socialNavDeleted_(result.item) ? [] :
+          socialNavPublicMemoLogs_(result.memoLogs || []);
         return jsonOutput({ok: true, item: {...socialNavPublicResource_(result.item), supportNotes: String(result.item.supportNotes || '')}, memoLogs});
       }
       case 'memoLogs':
@@ -511,34 +511,52 @@ function socialNavRecordActivity_(type, fileId, actor, sourceId, staffMessage, p
   ]);
 }
 
+function socialNavPublicMemoLogs_(logs) {
+  const sheet = socialNavPublicUpdateSheet_(false);
+  const published = new Map();
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, SOCIAL_NAV_PUBLIC_UPDATE_HEADERS.length).getValues();
+    for (const [updateId, , , displayName, , , isHidden] of rows) {
+      if (String(updateId).startsWith('memo:')) {
+        published.set(String(updateId).slice(5), {displayName, hidden: String(isHidden).toLowerCase() === 'true'});
+      }
+    }
+  }
+  return logs.filter(log => log.logId && log.memo && !published.get(String(log.logId))?.hidden)
+    .map(log => ({
+      logId: log.logId, fileId: log.fileId, memo: log.memo, createdAt: log.createdAt,
+      createdBy: published.get(String(log.logId))?.displayName || '資料担当',
+    }));
+}
+
 function socialNavLatestPublicMemos_(resources) {
   const latest = new Map();
   const activeIds = new Set(resources.filter(item => !socialNavDeleted_(item)).map(item => String(item.fileId)));
-  const sheet = activeIds.size && socialNavPublicUpdateSheet_(false);
-  if (!sheet || sheet.getLastRow() < 2) return latest;
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, SOCIAL_NAV_PUBLIC_UPDATE_HEADERS.length).getValues();
-  for (const [updateId, fileId, message, , , , isHidden] of rows.reverse()) {
-    const id = String(fileId);
-    if (!activeIds.has(id) || latest.has(id) || !String(updateId).startsWith('memo:') ||
-        String(isHidden).toLowerCase() === 'true' || !message) continue;
-    latest.set(id, message);
+  if (!activeIds.size) return latest;
+  const sheet = getMemoLogSheet();
+  if (sheet.getLastRow() < 2) return latest;
+  const logs = sheet.getRange(2, 1, sheet.getLastRow() - 1, 5).getValues()
+    .map(([logId, fileId, memo, createdAt]) => ({logId, fileId: String(fileId), memo, createdAt}))
+    .filter(log => activeIds.has(log.fileId))
+    .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt));
+  for (const log of socialNavPublicMemoLogs_(logs)) {
+    if (!latest.has(log.fileId)) latest.set(log.fileId, log.memo);
   }
   return latest;
 }
 
-function socialNavPublicUpdates_(memoFileId) {
+function socialNavPublicUpdates_() {
   const sheet = socialNavPublicUpdateSheet_(false);
   if (!sheet || sheet.getLastRow() < 2) return {ok: true, entries: []};
   const resources = getSheet().getDataRange().getValues();
   const byId = new Map(resources.slice(1).map(row => [String(row[0]), rowToObject(resources[0], row)]));
   const entries = [];
-  const limit = memoFileId ? Infinity : 5;
+  const limit = 5;
   for (let end = sheet.getLastRow(); end >= 2 && entries.length < limit; end -= 100) {
     const start = Math.max(2, end - 99);
     const values = sheet.getRange(start, 1, end - start + 1, SOCIAL_NAV_PUBLIC_UPDATE_HEADERS.length).getValues();
     for (const [updateId, fileId, message, displayName, publishedAt, , isHidden] of values.reverse()) {
       const resource = byId.get(String(fileId));
-      if (memoFileId && (String(fileId) !== memoFileId || !String(updateId).startsWith('memo:'))) continue;
       if (!updateId || !resource || socialNavDeleted_(resource) || String(isHidden).toLowerCase() === 'true') continue;
       entries.push({updateId, fileId, message, displayName, publishedAt, businessName: resource.businessName || resource.fileName});
       if (entries.length === limit) break;

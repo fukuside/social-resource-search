@@ -136,11 +136,16 @@ const context = createContext({
     getRange: (first, col, length) => ({ getValues: () => logs.slice(first - 2, first - 2 + length) }),
   }),
   rowToObject: (headers, row) => Object.fromEntries(headers.map((key, i) => [key, row[i]])),
-  getResource: () => ({ ok: true, item: { isDeleted: status[0], memo: '内部メモ', supportNotes: existingSupportNotes, businessName: '操作例' }, memoLogs: logs }),
+  getResource: () => ({ ok: true, item: { isDeleted: status[0], memo: '内部メモ', supportNotes: existingSupportNotes, businessName: '操作例' }, memoLogs: logs.map(([logId, fileId, memo, createdAt, createdBy]) => ({logId, fileId, memo, createdAt, createdBy})) }),
   searchResources: (params, includeStaffMemos = true) => ({
     ok: true, results: params.q && !includeStaffMemos ? [] : [{ fileId, memo: '内部メモ', supportNotes: '送迎は要相談' }],
   }),
-  saveMemoLog: (id, memo, name) => { memoAuthor = name; return { ok: true, logId: 'memo-' + (++generatedId), item: { memoLogs: logs } }; },
+  saveMemoLog: (id, memo, name) => {
+    memoAuthor = name;
+    const logId = 'memo-' + (++generatedId);
+    if (name === '一般利用者') logs.unshift([logId, id, memo, new Date(), name]);
+    return { ok: true, logId, item: { memoLogs: logs } };
+  },
   updateResource: (body) => { savedResource = body; return { ok: true, item: { memoLogs: logs } }; },
   buildManagedFileName: (area, service, name) => [area, service, name].join('_') + '.pdf',
   ensureHeader() {},
@@ -174,7 +179,8 @@ assert.equal(context.socialNavRead({ parameter: { action: 'updateResource' } }).
 const read = (action, params = {}) => context.socialNavRead({ parameter: { action, ...params } });
 assert.equal(read('memoLogs', { fileId }).ok, false);
 assert.equal(read('detail', { fileId }).item.memo, undefined);
-assert.equal(read('detail', { fileId }).memoLogs.length, 0);
+assert.equal(read('detail', { fileId }).memoLogs.length, 23);
+assert.equal(read('detail', { fileId }).memoLogs[0].createdBy, '資料担当');
 assert.equal(read('search').results[0].memo, undefined);
 assert.equal(read('search').results[0].supportNotes, '送迎は要相談');
 assert.equal(read('search', { q: '内部メモ' }).results.length, 0);
@@ -227,7 +233,10 @@ assert.equal(publicMemo.ok, true);
 assert.equal(publicMemo.item, undefined);
 assert(read('detail', { fileId }).memoLogs.some(log => log.memo === '職員のメモ'));
 assert.equal(read('search').results[0].latestUpdateMemo, '職員のメモ');
-assert(!read('detail', { fileId }).memoLogs.some(log => log.memo === 'メモ0'));
+assert(read('detail', { fileId }).memoLogs.some(log => log.memo === 'メモ0'));
+publicRows.push(['memo:log-0', fileId, 'メモ0', '氏名', new Date(), '', true]);
+assert(!read('detail', { fileId }).memoLogs.some(log => log.logId === 'log-0'));
+publicRows.pop();
 assert.equal(publicWrite('deleteResource', { fileId, mode: 'search' }).ok, false);
 assert.equal(publicWrite('deleteMemoLog', { logId: publicMemo.logId }).ok, false);
 assert.equal(memoAuthor, '一般利用者');
