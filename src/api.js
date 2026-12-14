@@ -50,7 +50,8 @@ export const hidePublicUpdate = (updateId, accessCode) =>
 export const getStaff = (accessCode) => request('staff', {}, accessCode);
 export const getTimeline = (accessCode, cursor) => request('timeline', { cursor }, accessCode);
 export const updateResource = (payload, accessCode) => request('updateResource', payload, accessCode || undefined, true);
-export const saveMemo = (fileId, memo, accessCode) => request('saveMemo', { fileId, memo }, accessCode || undefined, true);
+export const saveMemo = (fileId, memo, accessCode, visitorToken) =>
+  request('saveMemo', { fileId, memo, visitorToken }, accessCode || undefined, true);
 export const deleteMemoLog = (logId, accessCode) => request('deleteMemoLog', { logId }, accessCode);
 
 

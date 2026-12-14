@@ -448,7 +448,7 @@ const buildMapUrl = (resource) => {
     try {
       setSavingMemo(true);
       setError('');
-      const result = await saveMemo(selectedResource.fileId, memo, accessCode);
+      const result = await saveMemo(selectedResource.fileId, memo, accessCode, visitor?.token);
       if (!result.ok) {
         throw new Error(result.error || 'メモ保存に失敗しました');
       }
@@ -515,6 +515,7 @@ setSelectedResource({
       const supportNotes = editSupportNotes.map(note => note.trim()).filter(Boolean).join('｜');
      const result = await updateResource({
   fileId: selectedResource.fileId,
+  visitorToken: visitor?.token,
   area: editArea,
   serviceType: editServiceType,
   businessName: editBusinessName,
@@ -573,9 +574,10 @@ syncEditForm(refreshed.item);
   />
 
   <div>
-    <h1 className="text-xl font-bold text-slate-900">
-      社会資源パンフレット検索
-    </h1>
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h1 className="text-xl font-bold text-slate-900">社会資源パンフレット検索</h1>
+      {visitor && <span className="break-all text-sm font-semibold text-slate-700">{visitor.name} さん</span>}
+    </div>
     <p className="text-sm text-slate-500">
       GoogleDrive / GAS / PDFメモ管理
     </p>

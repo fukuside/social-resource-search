@@ -1,7 +1,7 @@
 const productionGas = 'https://script.google.com/macros/s/AKfycbw4n2PeyuQNU9UtdvwLx6E1DnC4VcgiSzKZ1PIKhS4tnblZkU5ZGn9M6hXTa050D2g41Q/exec';
 const fields = [
   'fileId', 'area', 'serviceType', 'businessName', 'searchKeywords', 'phone',
-  'address', 'tags', 'supportFlags', 'supportNotes', 'originalSupportNotes',
+  'address', 'tags', 'supportFlags', 'supportNotes', 'originalSupportNotes', 'visitorToken',
 ];
 
 export default async function handler(request, response) {

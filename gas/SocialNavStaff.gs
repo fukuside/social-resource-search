@@ -3,7 +3,7 @@ function socialNavRead(request) {
   try {
     switch (params.action || 'search') {
       case 'ping':
-        return jsonOutput({ok: true, message: 'pong', version: 'visitor-sharing-v1'});
+        return jsonOutput({ok: true, message: 'pong', version: 'visitor-update-names-v1'});
       case 'publicUpdates':
         return jsonOutput(socialNavPublicUpdates_());
       case 'search': {
@@ -62,6 +62,10 @@ function socialNavWrite(request) {
     lock.waitLock(10000);
     try {
       ensureHeader();
+      if (['saveMemo', 'updateResource'].includes(body.action)) {
+        const visitor = socialNavFindVisitor_(body.visitorToken);
+        if (visitor) staff.publicDisplayName = visitor[2];
+      }
       switch (body.action) {
         case 'registerVisitor':
           return jsonOutput(socialNavRegisterVisitor_(body));
@@ -421,6 +425,13 @@ function socialNavVisitorToken_(value) {
   return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
 }
 
+function socialNavFindVisitor_(value) {
+  const token = String(value || '');
+  if (!socialNavVisitorToken_(token) ||
+      !PropertiesService.getScriptProperties().getProperty('SOCIAL_NAV_VISITOR_BOOK_ID')) return null;
+  return socialNavVisitors_().rows.find(row => row[1] === token) || null;
+}
+
 function socialNavRegisterVisitor_(body) {
   const token = String(body.visitorToken || '');
   const name = String(body.name || '').trim();
@@ -520,8 +531,7 @@ function socialNavChangeSheet_() {
 function socialNavRequestChange_(body, staff) {
   let requestedBy = staff.name;
   if (staff.role === 'public') {
-    const token = String(body.visitorToken || '');
-    const visitor = socialNavVisitorToken_(token) && socialNavVisitors_().rows.find(row => row[1] === token);
+    const visitor = socialNavFindVisitor_(body.visitorToken);
     if (!visitor) return {ok:false, error:'先に利用者名を登録してください。'};
     requestedBy = visitor[2] + '（' + visitor[0].slice(0, 8) + '）';
   }

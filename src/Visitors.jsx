@@ -45,6 +45,7 @@ export function VisitorRegistration({ onRegistered }) {
         maxLength={60} required autoComplete="name" placeholder="削除依頼に使う名前" />
     </label>
     <button className={control} disabled={busy || !name.trim()}>名前を登録</button>
+    <p className="w-full text-sm text-slate-600">登録名は「最近の更新」に公開されます。</p>
     {error && <p role="alert" className="w-full text-red-700">{error}</p>}
   </form>;
 }
