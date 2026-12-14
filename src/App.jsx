@@ -1293,7 +1293,11 @@ syncEditForm(refreshed.item);
                       {savingMemo ? '保存中...' : 'メモを履歴保存'}
                       </button>
 
-                    <div className="space-y-3 pt-2">
+                    <details key={selectedResource.fileId} className="rounded-xl border border-slate-200">
+                      <summary className="cursor-pointer rounded-xl px-3 py-2 text-sm font-bold text-slate-700 focus-visible:outline-2 focus-visible:outline-blue-500">
+                        ログをみる
+                      </summary>
+                      <div className="space-y-3 px-3 pb-3">
                       {(selectedResource.memoLogs || []).length === 0 ? (
                         <p className="text-sm text-slate-400">メモ履歴はまだありません</p>
                       ) : (
@@ -1323,7 +1327,8 @@ syncEditForm(refreshed.item);
   </div>
 ))
                       )}
-                    </div>
+                      </div>
+                    </details>
                   </fieldset>
                 </div>
                 )}
