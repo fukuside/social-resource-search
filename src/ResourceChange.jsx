@@ -5,7 +5,7 @@ const buttonClass = 'rounded-xl border border-slate-300 bg-white px-3 py-2 text-
 const driveLink = (id) => `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
 const replacementGuide = 'https://support.google.com/drive/answer/2409045?hl=ja';
 
-export function ResourceChangeForm({ fileId, accessCode }) {
+export function ResourceChangeForm({ fileId, accessCode, visitor }) {
   const [kind, setKind] = useState('delete');
   const [reason, setReason] = useState('');
   const [replacementUrl, setReplacementUrl] = useState('');
@@ -18,7 +18,7 @@ export function ResourceChangeForm({ fileId, accessCode }) {
     setBusy(true);
     setMessage('');
     try {
-      await requestResourceChange(fileId, { kind, reason, replacementUrl }, accessCode);
+      await requestResourceChange(fileId, { kind, reason, replacementUrl, visitorToken: visitor?.token }, accessCode);
       setReason('');
       setReplacementUrl('');
       setFailed(false);
@@ -53,7 +53,8 @@ export function ResourceChangeForm({ fileId, accessCode }) {
           <textarea rows={3} required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)}
             className="mt-1 block w-full rounded-xl border p-2 font-normal" />
         </label>
-        <button type="submit" disabled={busy || !reason.trim()} className={buttonClass}>管理者に依頼を送る</button>
+        <p className="text-sm text-slate-600">{accessCode || visitor ? '登録名は管理者の依頼一覧に表示されます。' : '画面上部で利用者名を登録すると、依頼を送れます。'}</p>
+        <button type="submit" disabled={busy || !reason.trim() || !(accessCode || visitor)} className={buttonClass}>管理者に依頼を送る</button>
         {message && <p role={failed ? 'alert' : 'status'} className={failed ? 'text-red-700' : 'text-green-800'}>{message}</p>}
       </form>
     </details>

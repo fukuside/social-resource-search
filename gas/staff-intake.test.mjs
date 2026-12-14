@@ -58,6 +58,17 @@ let resourceCreated = 0;
 let shouldFailMove = false;
 let rangeWrites = 0;
 let existingSupportNotes = '以前の情報メモ';
+const visitorRows = [];
+const viewers = new Set();
+const visitorSheet = {
+  getLastRow: () => visitorRows.length,
+  appendRow: (row) => visitorRows.push(Array.from(row)),
+  getRange: (row, column, height) => ({
+    getValues: () => visitorRows.slice(row - 1, row - 1 + height),
+    setValue: (value) => { visitorRows[row - 1][column - 1] = value; },
+  }),
+};
+const visitorBook = { getId: () => 'visitor-book', getSheets: () => [visitorSheet] };
 const file = {
   isTrashed: () => isTrashed,
   setTrashed: (value) => { if (value && trashDenied) throw new Error('Drive access denied'); isTrashed = value; },
@@ -102,11 +113,15 @@ const context = createContext({
     computeHmacSha256Signature: (signed) => [...Buffer.from(sign(signed), 'hex')],
     getUuid: () => 'test-id-' + (++generatedId),
   },
-  PropertiesService: { getScriptProperties: () => ({ getProperty: (key) => staffEntries.get(key) }) },
+  PropertiesService: { getScriptProperties: () => ({
+    getProperty: (key) => staffEntries.get(key),
+    setProperty: (key, value) => staffEntries.set(key, value),
+  }) },
   LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
   SpreadsheetApp: {
     flush() {},
-    openById: () => ({
+    create: () => visitorBook,
+    openById: (id) => id === 'visitor-book' ? visitorBook : ({
       insertSheet: () => { publicRows = []; return publicSheet(); },
       getSheetByName: (name) => name === 'public_updates'
         ? (publicRows ? publicSheet() : null)
@@ -122,9 +137,18 @@ const context = createContext({
   },
   UrlFetchApp: { fetch() { responseCount++; throw new Error('Unexpected live request'); } },
   DriveApp: {
+    Permission: { VIEW: 'VIEW' },
+    Access: { PRIVATE: 'PRIVATE' },
     getFileById: () => { if (parentId === 'unavailable') throw new Error('gone'); return file; },
     getFolderById: (id) => ({
       getId: () => id,
+      getViewers: () => [...viewers].map(email => ({getEmail: () => email})),
+      getEditors: () => [],
+      getOwner: () => ({getEmail: () => adminEmail}),
+      getSharingAccess: () => 'PRIVATE',
+      getAccess: (email) => viewers.has(email) ? 'VIEW' : 'NONE',
+      addViewer: email => viewers.add(email),
+      removeViewer: email => viewers.delete(email),
       getFilesByName: () => iterator([]),
       getFoldersByName: () => iterator(archiveCreated ? [archiveFolder] : []),
       createFolder: () => { archiveCreated = true; return archiveFolder; },
@@ -248,11 +272,29 @@ assert.equal(savedResource.phone, '06-1234-0000');
 assert.equal(publicWrite('updateResource', { fileId, renameDriveFile: true }).ok, false);
 assert.equal(publicWrite('updateResource', { fileId, renameDriveFile: 'TRUE' }).ok, false);
 assert.equal(request('listResourceChangeRequests', staffEmail).ok, false);
-assert.equal(publicWrite('requestResourceChange', { fileId, kind: 'delete', reason: '掲載終了' }).ok, true);
+const visitorToken = '12345678-1234-4321-8421-123456789abc';
+assert.equal(publicWrite('requestResourceChange', { fileId, kind: 'delete', reason: '掲載終了' }).ok, false);
+assert.equal(publicWrite('registerVisitor', { visitorToken, name: 'テスト利用者' }).ok, true);
+assert.equal(publicWrite('registerVisitor', { visitorToken, name: '重複' }).name, 'テスト利用者');
+assert.equal(publicWrite('listVisitors', {}).ok, false);
+assert.equal(request('listVisitors', staffEmail).ok, false);
+const registry = request('listVisitors', adminEmail);
+assert.equal(registry.visitors.length, 1);
+assert.equal(registry.visitors[0].token, undefined);
+const { visitorId } = registry.visitors[0];
+const email = 'visitor@example.test';
+assert.equal(request('saveVisitorEmail', adminEmail, { visitorId, email }).ok, true);
+assert.equal(publicWrite('setVisitorSharing', { visitorId, email, enabled: true }).ok, false);
+assert.equal(request('setVisitorSharing', adminEmail, { visitorId, email: 'wrong@example.test', enabled: true }).ok, false);
+assert.equal(request('setVisitorSharing', adminEmail, { visitorId, email, enabled: true }).ok, true);
+assert.equal(request('listVisitors', adminEmail).visitors[0].sharing, 'viewer');
+assert.equal(request('setVisitorSharing', adminEmail, { visitorId, email, enabled: false }).ok, true);
+assert.equal(viewers.size, 0);
+assert.equal(publicWrite('requestResourceChange', { fileId, visitorToken, kind: 'delete', reason: '掲載終了' }).ok, true);
 assert.equal(status[0], false);
-assert.equal(publicWrite('requestResourceChange', { fileId, kind: 'delete', reason: '重複' }).ok, false);
+assert.equal(publicWrite('requestResourceChange', { fileId, visitorToken, kind: 'delete', reason: '重複' }).ok, false);
 const deletion = request('listResourceChangeRequests', adminEmail).entries[0];
-assert.equal(deletion.requestedBy, '一般利用者');
+assert.equal(deletion.requestedBy, 'テスト利用者（' + visitorId.slice(0, 8) + '）');
 assert.equal(request('resolveResourceChangeRequest', staffEmail, { requestId: deletion.requestId, resolution: 'search' }).ok, false);
 trashDenied = true;
 shouldFailMove = true;
@@ -270,8 +312,8 @@ assert.equal(parentId, 'archive-folder');
 assert.equal(isTrashed, false);
 trashDenied = false;
 assert.equal(request('restoreResource', adminEmail, { fileId }).ok, true);
-assert.equal(publicWrite('requestResourceChange', { fileId, kind: 'replace', reason: '新版', replacementUrl: 'https://example.com/demo.pdf' }).ok, false);
-assert.equal(publicWrite('requestResourceChange', { fileId, kind: 'replace', reason: '新版', replacementUrl: 'https://drive.google.com/file/d/new-pdf-test123/view?usp=sharing' }).ok, true);
+assert.equal(publicWrite('requestResourceChange', { fileId, visitorToken, kind: 'replace', reason: '新版', replacementUrl: 'https://example.com/demo.pdf' }).ok, false);
+assert.equal(publicWrite('requestResourceChange', { fileId, visitorToken, kind: 'replace', reason: '新版', replacementUrl: 'https://drive.google.com/file/d/new-pdf-test123/view?usp=sharing' }).ok, true);
 const replacement = request('listResourceChangeRequests', adminEmail).entries[0];
 assert.equal(replacement.replacementFileId, 'new-pdf-test123');
 assert.equal(request('resolveResourceChangeRequest', adminEmail, { requestId: replacement.requestId, resolution: 'drive' }).ok, false);

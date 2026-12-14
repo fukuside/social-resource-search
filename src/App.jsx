@@ -3,6 +3,8 @@ import logo from './assets/logo2.png';
 import IntakePanel from './IntakePanel';
 import GoogleStaffLogin from './GoogleStaffLogin';
 import { ResourceChangeForm, ResourceChangeQueue } from './ResourceChange';
+import { readVisitor } from './visitor-storage';
+import { VisitorManagement, VisitorRegistration } from './Visitors';
 import { PublicUpdateFeed, PublicUpdateForm } from './PublicUpdates';
 import {
   Search,
@@ -218,6 +220,8 @@ export default function App() {
   const [editTags, setEditTags] = useState('');
   const [isAdminMode, setIsAdminMode] = useState(false);
   const [showChangeQueue, setShowChangeQueue] = useState(false);
+  const [showVisitors, setShowVisitors] = useState(false);
+  const [visitor, setVisitor] = useState(readVisitor);
   const [accessCode, setAccessCode] = useState('');
   const [staff, setStaff] = useState(null);
   const [showStaffForm, setShowStaffForm] = useState(false);
@@ -612,6 +616,7 @@ syncEditForm(refreshed.item);
           setIsAdminMode((prev) => !prev);
           setShowIntake(false);
           setShowChangeQueue(false);
+          setShowVisitors(false);
         }}
         className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-sm font-bold shadow-md transition ${
           isAdminMode
@@ -630,6 +635,10 @@ syncEditForm(refreshed.item);
         className="rounded-2xl bg-slate-100 px-4 py-2 text-sm font-bold">
         資料変更依頼
       </button>}
+      {staff?.role === 'admin' && <button type="button" onClick={() => setShowVisitors(true)}
+        className="rounded-2xl bg-slate-100 px-4 py-2 text-sm font-bold">
+        利用者管理
+      </button>}
 
       <button
         onClick={handleReset}
@@ -641,6 +650,13 @@ syncEditForm(refreshed.item);
     </div>
         </div>
       </header>
+
+      {!staff && !visitor && <div className="mx-auto max-w-7xl px-4 py-3">
+        <VisitorRegistration onRegistered={setVisitor} />
+      </div>}
+      {showVisitors && staff?.role === 'admin' && (
+        <VisitorManagement accessCode={accessCode} onClose={() => setShowVisitors(false)} />
+      )}
 
       {showChangeQueue && isAdminMode && (
         <ResourceChangeQueue accessCode={accessCode} onClose={() => setShowChangeQueue(false)}
@@ -1033,7 +1049,7 @@ syncEditForm(refreshed.item);
                 )}
 
                 {!resourceDeleted && (
-                  <ResourceChangeForm key={selectedResource.fileId} fileId={selectedResource.fileId} accessCode={accessCode} />
+                  <ResourceChangeForm key={selectedResource.fileId} fileId={selectedResource.fileId} accessCode={accessCode} visitor={visitor} />
                 )}
 
                 {staff && !resourceDeleted && (

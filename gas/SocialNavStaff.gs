@@ -3,7 +3,7 @@ function socialNavRead(request) {
   try {
     switch (params.action || 'search') {
       case 'ping':
-        return jsonOutput({ok: true, message: 'pong', version: 'update-memo-history-v1'});
+        return jsonOutput({ok: true, message: 'pong', version: 'visitor-sharing-v1'});
       case 'publicUpdates':
         return jsonOutput(socialNavPublicUpdates_());
       case 'search': {
@@ -38,7 +38,7 @@ function socialNavRead(request) {
 function socialNavWrite(request) {
   try {
     const envelope = JSON.parse(request?.postData?.contents || '{}');
-    const publicActions = ['saveMemo', 'updateResource', 'requestResourceChange'];
+    const publicActions = ['saveMemo', 'updateResource', 'requestResourceChange', 'registerVisitor'];
     const publicWrite = !envelope.signed && publicActions.includes(envelope.action);
     const verified = publicWrite
       ? {body: envelope, staff: {name: '一般利用者', role: 'public', publicDisplayName: '一般利用者'}}
@@ -63,6 +63,13 @@ function socialNavWrite(request) {
     try {
       ensureHeader();
       switch (body.action) {
+        case 'registerVisitor':
+          return jsonOutput(socialNavRegisterVisitor_(body));
+        case 'listVisitors':
+          return jsonOutput(socialNavListVisitors_());
+        case 'saveVisitorEmail':
+        case 'setVisitorSharing':
+          return jsonOutput(socialNavManageVisitor_(body));
         case 'publishPublicUpdate':
           return jsonOutput(socialNavPublishUpdate_(body, staff));
         case 'hidePublicUpdate':
@@ -393,6 +400,107 @@ function socialNavInFolder_(file, folderId = FOLDER_ID) {
 
 
 
+const SOCIAL_NAV_VISITOR_HEADERS = ['visitorId', 'token', 'name', 'registeredAt', 'email'];
+
+function socialNavVisitors_() {
+  const properties = PropertiesService.getScriptProperties();
+  const key = 'SOCIAL_NAV_VISITOR_BOOK_ID';
+  const id = properties.getProperty(key);
+  const book = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.create('社会資源検索 利用者管理');
+  if (!id) properties.setProperty(key, book.getId());
+  const sheet = book.getSheets()[0];
+  if (!sheet.getLastRow()) sheet.appendRow(SOCIAL_NAV_VISITOR_HEADERS);
+  const [headers, ...rows] = sheet.getRange(1, 1, sheet.getLastRow(), SOCIAL_NAV_VISITOR_HEADERS.length).getValues();
+  if (SOCIAL_NAV_VISITOR_HEADERS.some((header, index) => headers[index] !== header)) {
+    throw new Error('利用者一覧の列が一致しません。');
+  }
+  return {sheet, rows};
+}
+
+function socialNavVisitorToken_(value) {
+  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+}
+
+function socialNavRegisterVisitor_(body) {
+  const token = String(body.visitorToken || '');
+  const name = String(body.name || '').trim();
+  if (!socialNavVisitorToken_(token) || !name || name.length > 60 || /[\x00-\x1f]/.test(name)) {
+    return {ok:false, error:'名前を60文字以内で入力してください。'};
+  }
+  const {sheet, rows} = socialNavVisitors_();
+  const existing = rows.find(row => row[1] === token);
+  if (existing) return {ok:true, name:existing[2]};
+  sheet.appendRow([Utilities.getUuid(), token, socialNavSheetText_(name), new Date(), '']);
+  return {ok:true, name};
+}
+
+function socialNavFolderSharing_(folder) {
+  const emails = users => new Set(users.map(user => String(user.getEmail() || '').toLowerCase()).filter(Boolean));
+  const viewers = emails(folder.getViewers());
+  const editors = emails(folder.getEditors());
+  const owner = String(folder.getOwner()?.getEmail() || '').toLowerCase();
+  if (owner) editors.add(owner);
+  return email => {
+    if (!email) return 'unregistered';
+    if (editors.has(email)) return 'editor';
+    if (viewers.has(email)) {
+      const access = folder.getAccess(email);
+      return access === DriveApp.Permission.VIEW ? 'viewer' : 'other';
+    }
+    return 'unshared';
+  };
+}
+
+function socialNavListVisitors_() {
+  const {rows} = socialNavVisitors_();
+  const sharing = socialNavFolderSharing_(DriveApp.getFolderById(FOLDER_ID));
+  return {ok:true, visitors: rows.filter(row => row[0]).reverse()
+    .map(([visitorId, , name, registeredAt, email]) => ({visitorId, name, registeredAt, email, sharing:sharing(email)}))};
+}
+
+function socialNavManageVisitor_(body) {
+  const {sheet, rows} = socialNavVisitors_();
+  const index = rows.findIndex(row => row[0] === body.visitorId);
+  if (index < 0) return {ok:false, error:'利用者が見つかりません。'};
+  const folder = DriveApp.getFolderById(FOLDER_ID);
+  const sharing = socialNavFolderSharing_(folder);
+  const currentEmail = String(rows[index][4] || '');
+  const currentSharing = sharing(currentEmail);
+  if (body.action === 'saveVisitorEmail') {
+    const email = String(body.email || '').trim().toLowerCase();
+    if (email && (email.length > 254 || !/^[a-z0-9][a-z0-9._%+-]*@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email))) {
+      return {ok:false, error:'Googleアカウントのメールアドレスを入力してください。'};
+    }
+    if (currentEmail !== String(body.originalEmail || '')) {
+      return {ok:false, error:'別の画面で変更されました。一覧を更新してください。'};
+    }
+    if (email !== currentEmail && currentSharing === 'viewer') {
+      return {ok:false, error:'メールを変更する前に現在の閲覧共有を解除してください。'};
+    }
+    sheet.getRange(index + 2, 5).setValue(email);
+    return {ok:true};
+  }
+  if (!currentEmail || currentEmail !== body.email || typeof body.enabled !== 'boolean') {
+    return {ok:false, error:'メールアドレスを保存し、一覧を更新してください。'};
+  }
+  if (currentSharing === 'editor' || currentSharing === 'other') {
+    return {ok:false, error:'既存の閲覧以外の権限はGoogle Driveで管理してください。'};
+  }
+  if (folder.getSharingAccess() !== DriveApp.Access.PRIVATE) {
+    return {ok:false, error:'検索用フォルダーの一般的なアクセスが「制限付き」か確認してください。'};
+  }
+  const expected = body.enabled ? 'viewer' : 'unshared';
+  if (currentSharing === expected) return {ok:true};
+  try {
+    if (body.enabled) folder.addViewer(currentEmail);
+    else folder.removeViewer(currentEmail);
+    if (socialNavFolderSharing_(folder)(currentEmail) === expected) return {ok:true};
+  } catch (error) {
+    console.error('Unable to confirm the folder permission change', error.name);
+  }
+  return {ok:false, error:'Driveの共有変更を確認できませんでした。一覧とDriveの共有設定を確認してください。'};
+}
+
 const SOCIAL_NAV_CHANGE_HEADERS = [
   'requestId', 'fileId', 'businessName', 'kind', 'replacementFileId', 'reason',
   'requestedBy', 'requestedAt', 'status', 'resolvedBy', 'resolvedAt',
@@ -410,6 +518,13 @@ function socialNavChangeSheet_() {
 }
 
 function socialNavRequestChange_(body, staff) {
+  let requestedBy = staff.name;
+  if (staff.role === 'public') {
+    const token = String(body.visitorToken || '');
+    const visitor = socialNavVisitorToken_(token) && socialNavVisitors_().rows.find(row => row[1] === token);
+    if (!visitor) return {ok:false, error:'先に利用者名を登録してください。'};
+    requestedBy = visitor[2] + '（' + visitor[0].slice(0, 8) + '）';
+  }
   const resource = getResource(body.fileId);
   if (!resource.ok || socialNavDeleted_(resource.item)) return {ok:false, error:'依頼できる資料が見つかりません。'};
   if (!['delete', 'replace'].includes(body.kind)) return {ok:false, error:'依頼の種類を指定してください。'};
@@ -427,7 +542,7 @@ function socialNavRequestChange_(body, staff) {
   if (pending) return {ok:false, error:'同じ資料に未処理の依頼があります。'};
   data.sheet.appendRow([
     Utilities.getUuid(), String(body.fileId), socialNavSheetText_(resource.item.businessName || resource.item.fileName),
-    body.kind, replacementFileId, socialNavSheetText_(reason), socialNavSheetText_(staff.name), new Date(), 'pending', '', '',
+    body.kind, replacementFileId, socialNavSheetText_(reason), socialNavSheetText_(requestedBy), new Date(), 'pending', '', '',
   ]);
   return {ok:true};
 }

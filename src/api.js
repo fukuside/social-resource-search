@@ -69,3 +69,10 @@ export const listResourceChangeRequests = (accessCode) =>
   request('listResourceChangeRequests', {}, accessCode);
 export const resolveResourceChangeRequest = (requestId, resolution, accessCode) =>
   request('resolveResourceChangeRequest', { requestId, resolution }, accessCode);
+export const registerVisitor = (name, visitorToken) =>
+  request('registerVisitor', { name, visitorToken }, undefined, true);
+export const listVisitors = (accessCode) => request('listVisitors', {}, accessCode);
+export const saveVisitorEmail = (visitorId, email, originalEmail, accessCode) =>
+  request('saveVisitorEmail', { visitorId, email, originalEmail }, accessCode);
+export const setVisitorSharing = (visitorId, email, enabled, accessCode) =>
+  request('setVisitorSharing', { visitorId, email, enabled }, accessCode);
