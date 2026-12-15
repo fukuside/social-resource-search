@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { listVisitors, registerVisitor, saveVisitorEmail, setVisitorSharing } from './api';
+import { listVisitors, registerVisitor, saveVisitorEmail, setVisitorSharing, setupUploadFolders } from './api';
 import { visitorStorageKey } from './visitor-storage';
 
 const pendingTokenKey = 'social-nav-visitor-pending';
@@ -54,11 +54,12 @@ const sharingLabels = {
   unregistered: 'メール未登録',
   unshared: '個別の閲覧共有なし',
   viewer: '閲覧共有あり',
+  partial: '一部の資料フォルダーに閲覧共有あり',
   editor: 'オーナーまたは編集権限あり',
   other: '既存の共有権限あり',
 };
 
-export function VisitorManagement({ accessCode, onClose }) {
+export function VisitorManagement({ accessCode, onClose, uploadFolders, onUploadFoldersReady }) {
   const [visitors, setVisitors] = useState([]);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState('');
@@ -97,7 +98,13 @@ export function VisitorManagement({ accessCode, onClose }) {
       <button className={control} type="button" disabled={busy} onClick={() => run()}>一覧を更新</button>
       <button className={control} type="button" onClick={onClose}>閉じる</button>
     </div>
-    <p className="text-sm text-slate-600">検索用フォルダーの個別共有を管理します。PDFに直接付与した共有やグループ経由のアクセスはDriveで確認できます。</p>
+    <p className="text-sm text-slate-600">パンフレット・空き情報・追加資料のフォルダーをまとめて共有します。PDFへの直接共有やグループ経由のアクセスはDriveで確認できます。</p>
+    {(!uploadFolders.availabilityPdfUrl || !uploadFolders.additionalPdfUrl) && (
+      <button className={control} type="button" disabled={busy} onClick={() => run(async () => {
+        const { folders } = await setupUploadFolders(accessCode);
+        onUploadFoldersReady(folders);
+      }, '空き情報と追加資料の保存先を設定しました。')}>空き情報・追加資料の保存先を設定</button>
+    )}
     {busy && <p role="status">処理中…</p>}
     {message && <p role="status" className="text-green-800">{message}</p>}
     {error && <p role="alert" className="text-red-700">{error}</p>}
@@ -114,9 +121,9 @@ export function VisitorManagement({ accessCode, onClose }) {
 function VisitorRow({ visitor, busy, onSave, onShare }) {
   const [email, setEmail] = useState(visitor.email);
   const dirty = email.trim().toLowerCase() !== visitor.email;
-  const canShare = !dirty && ['viewer', 'unshared'].includes(visitor.sharing);
-  const enable = visitor.sharing === 'unshared';
-  const action = enable ? '閲覧共有を追加' : '閲覧共有を解除';
+  const sharingActions = dirty ? [] : {
+    viewer: [false], unshared: [true], partial: [true, false],
+  }[visitor.sharing] || [];
   return <li className="space-y-2 rounded-2xl border bg-white p-4">
     <h3 className="font-bold">{visitor.name} <span className="text-sm font-normal text-slate-600">{visitor.visitorId.slice(0, 8)}</span></h3>
     <p className="text-sm">{sharingLabels[visitor.sharing]}</p>
@@ -129,9 +136,12 @@ function VisitorRow({ visitor, busy, onSave, onShare }) {
           onChange={(event) => setEmail(event.target.value)} />
       </label>
       <button className={control} disabled={busy || !dirty}>メールを保存</button>
-      {canShare && <button className={control} type="button" disabled={busy} onClick={() => {
-        if (window.confirm(visitor.email + ' の検索用フォルダーの' + action + 'を実行しますか？')) onShare(enable);
-      }}>{action}</button>}
+      {sharingActions.map(enabled => {
+        const action = enabled ? '閲覧共有を追加' : '閲覧共有を解除';
+        return <button key={String(enabled)} className={control} type="button" disabled={busy} onClick={() => {
+          if (window.confirm(visitor.email + ' の資料フォルダーの' + action + 'を実行しますか？')) onShare(enabled);
+        }}>{action}</button>;
+      })}
     </form>
   </li>;
 }

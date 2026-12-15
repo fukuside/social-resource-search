@@ -43,6 +43,8 @@ export const searchResources = (params, accessCode) =>
 export const getResourceDetail = (fileId, accessCode) =>
   request(accessCode ? 'staffDetail' : 'detail', { fileId }, accessCode || undefined);
 export const getPublicUpdates = () => request('publicUpdates');
+export const getUploadFolders = () => request('uploadFolders');
+export const setupUploadFolders = (accessCode) => request('setupUploadFolders', {}, accessCode);
 export const publishPublicUpdate = (fileId, fields, accessCode) =>
   request('publishPublicUpdate', { fileId, ...fields }, accessCode);
 export const hidePublicUpdate = (updateId, accessCode) =>

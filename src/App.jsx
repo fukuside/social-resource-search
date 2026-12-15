@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import logo from './assets/logo2.png';
 import IntakePanel from './IntakePanel';
 import GoogleStaffLogin from './GoogleStaffLogin';
@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { searchResources,
   getResourceDetail,
+  getUploadFolders,
   updateResource,
   saveMemo,
   getStaff,
@@ -32,7 +33,7 @@ import { searchResources,
 import './App.css';
 
 
-const MANUAL_URL = '/manual.pdf';
+const MANUAL_URL = '/manual.html';
 const supplementaryPdfs = [
   ['availabilityPdfUrl', '空き情報', '空き情報資料あり'],
   ['additionalPdfUrl', '追加資料', '追加資料あり'],
@@ -245,6 +246,14 @@ export default function App() {
   const [error, setError] = useState('');
   const [editSupportFlags, setEditSupportFlags] = useState('');
   const [editPdfLinks, setEditPdfLinks] = useState({});
+  const [uploadFolders, setUploadFolders] = useState({});
+  useEffect(() => {
+    let active = true;
+    getUploadFolders().then(({ folders }) => {
+      if (active) setUploadFolders(folders);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   const [editSupportNotes, setEditSupportNotes] = useState(['', '', '', '', '']);
 
   const selectedEditServices = parseCommaValues(editServiceType);
@@ -601,7 +610,7 @@ syncEditForm(refreshed.item);
     rel="noreferrer"
     className="inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-2 text-sm font-bold text-slate-700 shadow-md ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:bg-slate-50 hover:shadow-lg active:translate-y-0 active:shadow-sm"
   >
-    📁 PDFアップロード
+    📁 パンフPDFをアップロード
       </a>}
     
       <a
@@ -667,7 +676,8 @@ syncEditForm(refreshed.item);
         <VisitorRegistration onRegistered={setVisitor} />
       </div>}
       {showVisitors && staff?.role === 'admin' && (
-        <VisitorManagement accessCode={accessCode} onClose={() => setShowVisitors(false)} />
+        <VisitorManagement accessCode={accessCode} onClose={() => setShowVisitors(false)}
+          uploadFolders={uploadFolders} onUploadFoldersReady={setUploadFolders} />
       )}
 
       {showChangeQueue && isAdminMode && (
@@ -1299,14 +1309,23 @@ syncEditForm(refreshed.item);
 
                     <div className="space-y-2">
                       {supplementaryPdfs.map(([field, label]) => (
-                        <label key={field} className="block text-sm font-bold">
-                          {label}のGoogle Driveリンク
-                          <input type="url" value={editPdfLinks[field] || ''}
-                            onChange={(event) => setEditPdfLinks(current => ({...current, [field]: event.target.value}))}
-                            className="mt-1 block w-full rounded-xl border border-slate-200 px-3 py-2 font-normal" />
-                        </label>
+                        <div key={field} className="space-y-2">
+                          {uploadFolders[field] && (
+                            <a href={`https://drive.google.com/drive/folders/${encodeURIComponent(uploadFolders[field])}`}
+                              target="_blank" rel="noreferrer"
+                              className="inline-block rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold">
+                              {label}PDFをアップロード
+                            </a>
+                          )}
+                          <label className="block text-sm font-bold">
+                            {label}のGoogle Driveリンク
+                            <input type="url" value={editPdfLinks[field] || ''}
+                              onChange={(event) => setEditPdfLinks(current => ({...current, [field]: event.target.value}))}
+                              className="mt-1 block w-full rounded-xl border border-slate-200 px-3 py-2 font-normal" />
+                          </label>
+                        </div>
                       ))}
-                      <p className="text-sm text-slate-600">資料は検索用フォルダーの外に置き、Driveで閲覧を許可したうえでリンクを登録してください。</p>
+                      <p className="text-sm text-slate-600">各資料の専用フォルダーにPDFをアップロードし、Driveのリンクを貼って保存してください。</p>
                     </div>
                     <button
                     onClick={handleSaveEdit}

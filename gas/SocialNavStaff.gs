@@ -3,7 +3,9 @@ function socialNavRead(request) {
   try {
     switch (params.action || 'search') {
       case 'ping':
-        return jsonOutput({ok: true, message: 'pong', version: 'supplementary-pdfs-v1'});
+        return jsonOutput({ok: true, message: 'pong', version: 'pdf-upload-folders-v1'});
+      case 'uploadFolders':
+        return jsonOutput({ok:true, folders:socialNavUploadFolderIds_()});
       case 'publicUpdates':
         return jsonOutput(socialNavPublicUpdates_());
       case 'search': {
@@ -56,6 +58,7 @@ function socialNavWrite(request) {
       return jsonOutput({ok: false, error: '管理者権限が必要です。'});
     }
     if (body.action === 'timeline') return jsonOutput(socialNavTimeline_(body.cursor));
+    if (body.action === 'setupUploadFolders') return jsonOutput({ok:true, folders:setupSupplementaryUploadFolders()});
     if (body.action === 'staffSearch') {
       const result = searchResources(body);
       const attachments = socialNavAttachmentLinks_();
@@ -206,6 +209,48 @@ const SOCIAL_NAV_ATTACHMENT_FIELDS = [
   ['availabilityPdfUrl', '空き情報資料'], ['additionalPdfUrl', '追加資料'],
 ];
 
+function socialNavUploadFolderIds_() {
+  return JSON.parse(PropertiesService.getScriptProperties().getProperty('SOCIAL_NAV_UPLOAD_FOLDERS') || '{}');
+}
+
+function setupSupplementaryUploadFolders() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const main = DriveApp.getFolderById(FOLDER_ID);
+    const parents = main.getParents();
+    if (!parents.hasNext() || main.getSharingAccess() !== DriveApp.Access.PRIVATE) {
+      throw new Error('検索用フォルダーと親フォルダーの共有を確認してください。');
+    }
+    const parent = parents.next();
+    const parentOwner = parent.getOwner()?.getEmail();
+    if (parent.getSharingAccess() !== DriveApp.Access.PRIVATE || parent.getViewers().length ||
+        !parentOwner || parent.getEditors().some(user => user.getEmail() !== parentOwner)) {
+      throw new Error('親フォルダーから共有が継承されるため、専用フォルダーの配置を確認してください。');
+    }
+    const properties = PropertiesService.getScriptProperties();
+    const ids = socialNavUploadFolderIds_();
+    const owner = String(main.getOwner()?.getEmail() || '').toLowerCase();
+    const viewers = main.getViewers().map(user => user.getEmail()).filter(Boolean);
+    const editors = main.getEditors().map(user => user.getEmail()).filter(email => email && email.toLowerCase() !== owner);
+    for (const [field, name] of [['availabilityPdfUrl', '社会資源 空き情報PDF'], ['additionalPdfUrl', '社会資源 追加資料PDF']]) {
+      if (ids[field]) continue;
+      const pendingKey = 'SOCIAL_NAV_PENDING_' + field;
+      const pendingId = properties.getProperty(pendingKey);
+      const folder = pendingId ? DriveApp.getFolderById(pendingId) : parent.createFolder(name);
+      properties.setProperty(pendingKey, folder.getId());
+      if (folder.getSharingAccess() !== DriveApp.Access.PRIVATE) throw new Error('作成先が制限付きか確認してください。');
+      if (viewers.length) folder.addViewers(viewers);
+      if (editors.length) folder.addEditors(editors);
+      ids[field] = folder.getId();
+      properties.setProperty('SOCIAL_NAV_UPLOAD_FOLDERS', JSON.stringify(ids));
+    }
+    return ids;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function socialNavAttachmentSheet_(create) {
   const book = SpreadsheetApp.openById(SHEET_ID);
   let sheet = book.getSheetByName('resource_attachments');
@@ -234,6 +279,7 @@ function socialNavAttachmentEdit_(body) {
   const fields = SOCIAL_NAV_ATTACHMENT_FIELDS.filter(([field]) => Object.prototype.hasOwnProperty.call(body, field));
   if (!fields.length) return null;
   const ids = {};
+  const folders = socialNavUploadFolderIds_();
   for (const [field, label] of fields) {
     const url = String(body[field] || '').trim();
     if (!url) { ids[field] = ''; continue; }
@@ -242,6 +288,9 @@ function socialNavAttachmentEdit_(body) {
     const file = socialNavFindPdf_(match[1]);
     if (!file || file.isTrashed()) return {error:label + 'のPDFを確認できません。Driveのファイルと共有設定を確認してください。'};
     if (socialNavInFolder_(file)) return {error:label + 'は検索用フォルダーの外に置いてください。'};
+    if (folders[field] && !socialNavInFolder_(file, folders[field])) {
+      return {error:label + 'の専用フォルダーにPDFを置いてください。'};
+    }
     ids[field] = match[1];
   }
   return ids;
@@ -533,17 +582,31 @@ function socialNavFolderSharing_(folder) {
 
 function socialNavListVisitors_() {
   const {rows} = socialNavVisitors_();
-  const sharing = socialNavFolderSharing_(DriveApp.getFolderById(FOLDER_ID));
+  const sharing = socialNavCombinedSharing_(socialNavManagedFolders_());
   return {ok:true, visitors: rows.filter(row => row[0]).reverse()
     .map(([visitorId, , name, registeredAt, email]) => ({visitorId, name, registeredAt, email, sharing:sharing(email)}))};
+}
+
+function socialNavManagedFolders_() {
+  return [FOLDER_ID, ...Object.values(socialNavUploadFolderIds_())].map(id => DriveApp.getFolderById(id));
+}
+
+function socialNavCombinedSharing_(folders) {
+  const checks = folders.map(socialNavFolderSharing_);
+  return email => {
+    const states = checks.map(check => check(email));
+    if (states.includes('editor')) return 'editor';
+    if (states.includes('other')) return 'other';
+    return states.every(state => state === states[0]) ? states[0] : 'partial';
+  };
 }
 
 function socialNavManageVisitor_(body) {
   const {sheet, rows} = socialNavVisitors_();
   const index = rows.findIndex(row => row[0] === body.visitorId);
   if (index < 0) return {ok:false, error:'利用者が見つかりません。'};
-  const folder = DriveApp.getFolderById(FOLDER_ID);
-  const sharing = socialNavFolderSharing_(folder);
+  const folders = socialNavManagedFolders_();
+  const sharing = socialNavCombinedSharing_(folders);
   const currentEmail = String(rows[index][4] || '');
   const currentSharing = sharing(currentEmail);
   if (body.action === 'saveVisitorEmail') {
@@ -554,7 +617,7 @@ function socialNavManageVisitor_(body) {
     if (currentEmail !== String(body.originalEmail || '')) {
       return {ok:false, error:'別の画面で変更されました。一覧を更新してください。'};
     }
-    if (email !== currentEmail && currentSharing === 'viewer') {
+    if (email !== currentEmail && ['viewer', 'partial'].includes(currentSharing)) {
       return {ok:false, error:'メールを変更する前に現在の閲覧共有を解除してください。'};
     }
     sheet.getRange(index + 2, 5).setValue(email);
@@ -566,15 +629,18 @@ function socialNavManageVisitor_(body) {
   if (currentSharing === 'editor' || currentSharing === 'other') {
     return {ok:false, error:'既存の閲覧以外の権限はGoogle Driveで管理してください。'};
   }
-  if (folder.getSharingAccess() !== DriveApp.Access.PRIVATE) {
-    return {ok:false, error:'検索用フォルダーの一般的なアクセスが「制限付き」か確認してください。'};
+  if (folders.some(folder => folder.getSharingAccess() !== DriveApp.Access.PRIVATE)) {
+    return {ok:false, error:'資料フォルダーの一般的なアクセスが「制限付き」か確認してください。'};
   }
   const expected = body.enabled ? 'viewer' : 'unshared';
   if (currentSharing === expected) return {ok:true};
   try {
-    if (body.enabled) folder.addViewer(currentEmail);
-    else folder.removeViewer(currentEmail);
-    if (socialNavFolderSharing_(folder)(currentEmail) === expected) return {ok:true};
+    for (const folder of folders) {
+      if (socialNavFolderSharing_(folder)(currentEmail) === expected) continue;
+      if (body.enabled) folder.addViewer(currentEmail);
+      else folder.removeViewer(currentEmail);
+    }
+    if (socialNavCombinedSharing_(folders)(currentEmail) === expected) return {ok:true};
   } catch (error) {
     console.error('Unable to confirm the folder permission change', error.name);
   }
