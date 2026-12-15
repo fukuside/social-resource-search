@@ -4,6 +4,7 @@ import IntakePanel from './IntakePanel';
 import GoogleStaffLogin from './GoogleStaffLogin';
 import { ResourceChangeForm, ResourceChangeQueue } from './ResourceChange';
 import { readVisitor } from './visitor-storage';
+import { driveFolderUrl } from './drive-folder';
 import { VisitorManagement, VisitorRegistration } from './Visitors';
 import { PublicUpdateFeed, PublicUpdateForm } from './PublicUpdates';
 import {
@@ -422,8 +423,7 @@ const buildMapUrl = (resource) => {
   const changeDeletion = async (mode) => {
     const fileId = selectedResource.fileId;
     const message = {
-      search: 'PDFを残したまま検索対象から外しますか？',
-      drive: 'PDFをゴミ箱へ移し、検索対象から外しますか？ ゴミ箱へ移せない場合は「削除済みPDF」フォルダーに移します。',
+      search: 'この資料を検索対象から外しますか？',
       restore: 'PDFと登録データを検索対象に戻しますか？',
     }[mode];
     if (!window.confirm(message)) return;
@@ -585,8 +585,8 @@ syncEditForm(refreshed.item);
 </div>
 
           <div className="flex flex-wrap items-center gap-2">
-  {(!import.meta.env.VITE_GAS_URL || import.meta.env.VITE_UPLOAD_FOLDER_URL) && <a
-    href={import.meta.env.VITE_UPLOAD_FOLDER_URL || "https://drive.google.com/drive/folders/1blm-UZNHp0XccNfVY19WOvM4omWwrEmr"}
+  {driveFolderUrl && <a
+    href={driveFolderUrl}
     target="_blank"
     rel="noreferrer"
     className="inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-2 text-sm font-bold text-slate-700 shadow-md ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:bg-slate-50 hover:shadow-lg active:translate-y-0 active:shadow-sm"
@@ -1031,22 +1031,29 @@ syncEditForm(refreshed.item);
                   <div className="space-y-2 rounded-3xl border border-slate-200 p-4">
                     <h4 className="font-black">削除・復元</h4>
                     {resourceDeleted && <p className="text-sm">
-                      {selectedResource.deletionReason === 'search' ? '検索対象外（PDFは保持）'
+                      {selectedResource.deletionReason === 'search' ? '検索対象外'
                         : selectedResource.deletionReason === 'drive' ? 'PDFをゴミ箱へ移動済み'
                           : selectedResource.deletionReason === 'archive' ? '削除済みPDFフォルダーへ移動済み'
                           : '削除済み（同期で検出）'}
                     </p>}
                     <div className="flex flex-wrap gap-2">
                       {(resourceDeleted
-                        ? [['restore', '検索対象に復元'], ...(selectedResource.deletionReason === 'search' ? [['drive', 'PDFも削除する']] : [])]
-                        : [['search', '検索対象から外す'], ['drive', 'PDFも削除する']]
+                        ? [['restore', '検索対象に復元']]
+                        : [['search', '検索対象から外す']]
                       ).map(([mode, label]) => (
                         <button key={mode} type="button" disabled={changingDeletion || savingEdit || savingMemo}
                           onClick={() => changeDeletion(mode)} className="rounded-xl border px-3 py-2 text-sm font-bold">
                           {label}
                         </button>
                       ))}
+                      {driveFolderUrl && (!resourceDeleted || selectedResource.deletionReason === 'search') && (
+                        <a href={driveFolderUrl} target="_blank" rel="noreferrer"
+                          className="rounded-xl border px-3 py-2 text-sm font-bold">DriveのPDF一覧を開く</a>
+                      )}
                     </div>
+                    {driveFolderUrl && selectedResource.fileName && (
+                      <p className="break-all text-sm text-slate-600">対象ファイル名 {selectedResource.fileName}</p>
+                    )}
                   </div>
                 )}
 

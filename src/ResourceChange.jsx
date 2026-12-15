@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { listResourceChangeRequests, requestResourceChange, resolveResourceChangeRequest } from './api';
+import { driveFolderUrl } from './drive-folder';
 
 const buttonClass = 'rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold disabled:opacity-50';
 const driveLink = (id) => `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
@@ -68,16 +69,16 @@ export function ResourceChangeQueue({ accessCode, onClose, onChanged }) {
   const [failed, setFailed] = useState(false);
 
   async function run(entry, resolution, label) {
-    if (entry && !window.confirm(`${entry.businessName}の依頼を「${label}」として処理しますか？${resolution === 'drive' ? '\nゴミ箱へ移せない場合は「削除済みPDF」に移します。' : ''}`)) return;
+    if (entry && !window.confirm(`${entry.businessName}の依頼を「${label}」として処理しますか？`)) return;
     setBusy(true);
     setMessage('');
     setFailed(false);
     try {
       if (entry) {
-        const result = await resolveResourceChangeRequest(entry.requestId, resolution, accessCode);
+        await resolveResourceChangeRequest(entry.requestId, resolution, accessCode);
         setInbox((current) => ({ entries: current.entries.filter((value) => value.requestId !== entry.requestId), total: current.total - 1 }));
         await onChanged?.();
-        setMessage(result.status === 'archived' ? 'PDFを「削除済みPDF」に移し、検索から外しました。' : '依頼を処理しました。');
+        setMessage('依頼を処理しました。');
       }
       setInbox(await listResourceChangeRequests(accessCode));
     } catch (error) {
@@ -105,8 +106,8 @@ export function ResourceChangeQueue({ accessCode, onClose, onChanged }) {
             <p className="text-sm text-slate-600">{entry.requestedBy} ／ {new Date(entry.requestedAt).toLocaleString('ja-JP')}</p>
             <p className="whitespace-pre-wrap break-words">{entry.reason}</p>
             <div className="flex flex-wrap gap-3">
-              <a href={driveLink(entry.fileId)} target="_blank" rel="noreferrer" className="text-blue-700 underline">対象PDFをDriveで開く</a>
               {entry.kind === 'replace' && <>
+                <a href={driveLink(entry.fileId)} target="_blank" rel="noreferrer" className="text-blue-700 underline">対象PDFをDriveで開く</a>
                 <a href={driveLink(entry.replacementFileId)} target="_blank" rel="noreferrer" className="text-blue-700 underline">新しいPDFを開く</a>
                 <a href={replacementGuide} target="_blank" rel="noreferrer" className="text-blue-700 underline">Driveで新しい版をアップロードする手順</a>
               </>}
@@ -115,12 +116,18 @@ export function ResourceChangeQueue({ accessCode, onClose, onChanged }) {
             <div className="flex flex-wrap gap-2">
               {(entry.kind === 'replace'
                 ? [['replacementDone', 'Driveで差し替え済み']]
-                : [['search', 'PDFを残して検索対象外'], ['drive', 'PDFも削除する']]
+                : [['search', '検索対象外にして依頼を完了']]
               ).concat([['reject', '却下']]).map(([resolution, label]) => (
                 <button key={resolution} type="button" disabled={busy} onClick={() => run(entry, resolution, label)}
                   className={buttonClass}>{label}</button>
               ))}
+              {entry.kind === 'delete' && driveFolderUrl && (
+                <a className={buttonClass} href={driveFolderUrl} target="_blank" rel="noreferrer">DriveのPDF一覧を開く</a>
+              )}
             </div>
+            {entry.kind === 'delete' && driveFolderUrl && <p className="text-sm text-slate-600">
+              PDFも削除する場合は、先にDriveの一覧を開いて対象を確認してください。この画面で依頼を完了してから、Driveで対象PDFを右クリックし、ゴミ箱に移動してください。
+            </p>}
           </li>
         ))}
       </ul>
