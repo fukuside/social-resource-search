@@ -5,6 +5,7 @@ import GoogleStaffLogin from './GoogleStaffLogin';
 import { ResourceChangeForm, ResourceChangeQueue } from './ResourceChange';
 import { readVisitor } from './visitor-storage';
 import { driveFolderUrl } from './drive-folder';
+
 import { VisitorManagement, VisitorRegistration } from './Visitors';
 import { PublicUpdateFeed, PublicUpdateForm } from './PublicUpdates';
 import {
@@ -32,6 +33,10 @@ import './App.css';
 
 
 const MANUAL_URL = '/manual.pdf';
+const supplementaryPdfs = [
+  ['availabilityPdfUrl', '空き情報', '空き情報資料あり'],
+  ['additionalPdfUrl', '追加資料', '追加資料あり'],
+];
 
 const REGIONS = [
   'すべて',
@@ -239,6 +244,7 @@ export default function App() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [error, setError] = useState('');
   const [editSupportFlags, setEditSupportFlags] = useState('');
+  const [editPdfLinks, setEditPdfLinks] = useState({});
   const [editSupportNotes, setEditSupportNotes] = useState(['', '', '', '', '']);
 
   const selectedEditServices = parseCommaValues(editServiceType);
@@ -354,6 +360,7 @@ const handleReset = () => {
   setEditAddress(String(detail.address ?? ''));
   setEditTags(String(detail.tags ?? ''));
   setEditSupportFlags(String(detail.supportFlags ?? ''));
+  setEditPdfLinks(Object.fromEntries(supplementaryPdfs.map(([field]) => [field, detail[field] || ''])));
   setRenameDriveFile(false);
 
   const notes = parseSupportNotes(detail.supportNotes);
@@ -525,6 +532,9 @@ setSelectedResource({
   renameDriveFile: isAdminMode && renameDriveFile,
   tags: editTags,
   supportFlags: editSupportFlags,
+  ...Object.fromEntries(supplementaryPdfs
+    .filter(([field]) => (editPdfLinks[field] || '') !== (selectedResource[field] || ''))
+    .map(([field]) => [field, editPdfLinks[field] || ''])),
   ...(supportNotes !== parseSupportNotes(originalSupportNotes).join('｜') && { originalSupportNotes, supportNotes }),
 }, accessCode);
       setPublicUpdateRevision((revision) => revision + 1);
@@ -894,6 +904,13 @@ syncEditForm(refreshed.item);
                     </div>
                   )}
 
+                  {supplementaryPdfs.some(([field]) => res[field]) && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {supplementaryPdfs.filter(([field]) => res[field]).map(([field, , badge]) => (
+                        <span key={field} className="rounded-full bg-sky-100 px-3 py-1 text-xs font-bold text-sky-900">{badge}</span>
+                      ))}
+                    </div>
+                  )}
                   {(parseCommaValues(res.supportFlags).length > 0 || parseSupportNotes(res.supportNotes).length > 0) && (
                     <div className="mt-3 space-y-2">
                       {parseCommaValues(res.supportFlags).length > 0 && (
@@ -990,6 +1007,14 @@ syncEditForm(refreshed.item);
       PDFリンク未設定
     </div>
   )}
+
+  {supplementaryPdfs.map(([field, label]) => selectedResource[field] ? (
+    <a key={field} href={selectedResource[field]} target="_blank" rel="noreferrer"
+      className="rounded-2xl bg-sky-700 px-4 py-3 text-sm font-bold text-white">{label}</a>
+  ) : (
+    <button key={field} type="button" disabled
+      className="rounded-2xl bg-slate-200 px-4 py-3 text-sm font-bold text-slate-500">{label}</button>
+  ))}
 
   {buildMapUrl(selectedResource) ? (
     <a
@@ -1272,6 +1297,17 @@ syncEditForm(refreshed.item);
   </div>
 </div>
 
+                    <div className="space-y-2">
+                      {supplementaryPdfs.map(([field, label]) => (
+                        <label key={field} className="block text-sm font-bold">
+                          {label}のGoogle Driveリンク
+                          <input type="url" value={editPdfLinks[field] || ''}
+                            onChange={(event) => setEditPdfLinks(current => ({...current, [field]: event.target.value}))}
+                            className="mt-1 block w-full rounded-xl border border-slate-200 px-3 py-2 font-normal" />
+                        </label>
+                      ))}
+                      <p className="text-sm text-slate-600">資料は検索用フォルダーの外に置き、Driveで閲覧を許可したうえでリンクを登録してください。</p>
+                    </div>
                     <button
                     onClick={handleSaveEdit}
                     disabled={savingEdit}

@@ -3,16 +3,18 @@ function socialNavRead(request) {
   try {
     switch (params.action || 'search') {
       case 'ping':
-        return jsonOutput({ok: true, message: 'pong', version: 'visitor-update-names-v1'});
+        return jsonOutput({ok: true, message: 'pong', version: 'supplementary-pdfs-v1'});
       case 'publicUpdates':
         return jsonOutput(socialNavPublicUpdates_());
       case 'search': {
         const result = searchResources(params, false);
         const latestMemos = socialNavLatestPublicMemos_(result.results);
+        const attachments = socialNavAttachmentLinks_();
         return jsonOutput({...result, results: result.results.map(resource => ({
           ...socialNavPublicResource_(resource),
           supportNotes: String(resource.supportNotes || ''),
           latestUpdateMemo: latestMemos.get(String(resource.fileId)) || '',
+          ...attachments.get(String(resource.fileId)),
         }))});
       }
       case 'detail': {
@@ -22,7 +24,8 @@ function socialNavRead(request) {
         }
         const memoLogs = socialNavDeleted_(result.item) ? [] :
           socialNavPublicMemoLogs_(result.memoLogs || []);
-        return jsonOutput({ok: true, item: {...socialNavPublicResource_(result.item), supportNotes: String(result.item.supportNotes || '')}, memoLogs});
+        return jsonOutput({ok: true, item: {...socialNavPublicResource_(result.item),
+          supportNotes: String(result.item.supportNotes || ''), ...socialNavAttachmentLinks_().get(String(params.fileId))}, memoLogs});
       }
       case 'memoLogs':
         return jsonOutput({ok: false, error: 'Googleログインが必要です。'});
@@ -53,9 +56,14 @@ function socialNavWrite(request) {
       return jsonOutput({ok: false, error: '管理者権限が必要です。'});
     }
     if (body.action === 'timeline') return jsonOutput(socialNavTimeline_(body.cursor));
-    if (body.action === 'staffSearch') return jsonOutput(searchResources(body));
+    if (body.action === 'staffSearch') {
+      const result = searchResources(body);
+      const attachments = socialNavAttachmentLinks_();
+      return jsonOutput({...result, results: result.results.map(item => ({...item, ...attachments.get(String(item.fileId))}))});
+    }
     if (body.action === 'staffDetail') {
       const result = getResource(body.fileId);
+      if (result.ok) Object.assign(result.item, socialNavAttachmentLinks_().get(String(body.fileId)));
       return jsonOutput(result.item?.deletionReason === 'intake' ? {ok: false, error: '登録処理中です。'} : result);
     }
     const lock = LockService.getScriptLock();
@@ -168,8 +176,11 @@ function socialNavWrite(request) {
               return jsonOutput({ok: false, error: '情報メモは5件までです。既存の情報メモを修正してください。'});
             }
           }
+          const attachmentEdit = socialNavAttachmentEdit_(body);
+          if (attachmentEdit?.error) return jsonOutput({ok:false, error:attachmentEdit.error});
           const result = updateResource(body);
           if (result.ok) {
+            if (attachmentEdit) socialNavSaveAttachments_(body.fileId, attachmentEdit);
             const row = socialNavResourceRow_(body.fileId);
             if (row) row.sheet.getRange(row.number, 20).setValue(true);
             const previousNotes = new Set(String(resource.item.supportNotes || '').split('｜').map(note => note.trim()));
@@ -189,6 +200,64 @@ function socialNavWrite(request) {
     console.error(error);
     return jsonOutput({ok: false, error: '処理できませんでした。時間をおいて再試行してください。'});
   }
+}
+
+const SOCIAL_NAV_ATTACHMENT_FIELDS = [
+  ['availabilityPdfUrl', '空き情報資料'], ['additionalPdfUrl', '追加資料'],
+];
+
+function socialNavAttachmentSheet_(create) {
+  const book = SpreadsheetApp.openById(SHEET_ID);
+  let sheet = book.getSheetByName('resource_attachments');
+  if (!sheet && create) sheet = book.insertSheet('resource_attachments');
+  if (sheet && create && !sheet.getLastRow()) {
+    sheet.appendRow(['fileId', ...SOCIAL_NAV_ATTACHMENT_FIELDS.map(([field]) => field)]);
+  }
+  return sheet;
+}
+
+function socialNavAttachmentLinks_() {
+  const sheet = socialNavAttachmentSheet_(false);
+  const result = new Map();
+  if (!sheet || sheet.getLastRow() < 2) return result;
+  for (const [fileId, ...ids] of sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getValues()) {
+    const links = {};
+    SOCIAL_NAV_ATTACHMENT_FIELDS.forEach(([field], index) => {
+      if (/^[\w-]{10,}$/.test(String(ids[index]))) links[field] = 'https://drive.google.com/file/d/' + ids[index] + '/view';
+    });
+    result.set(String(fileId), links);
+  }
+  return result;
+}
+
+function socialNavAttachmentEdit_(body) {
+  const fields = SOCIAL_NAV_ATTACHMENT_FIELDS.filter(([field]) => Object.prototype.hasOwnProperty.call(body, field));
+  if (!fields.length) return null;
+  const ids = {};
+  for (const [field, label] of fields) {
+    const url = String(body[field] || '').trim();
+    if (!url) { ids[field] = ''; continue; }
+    const match = url.match(/^https:\/\/drive\.google\.com\/file\/d\/([\w-]{10,})\/(?:view|preview)(?:[?#][^\s]*)?$/);
+    if (!match || match[1] === String(body.fileId)) return {error:label + 'には別のPDFのDriveリンクを入力してください。'};
+    const file = socialNavFindPdf_(match[1]);
+    if (!file || file.isTrashed()) return {error:label + 'のPDFを確認できません。Driveのファイルと共有設定を確認してください。'};
+    if (socialNavInFolder_(file)) return {error:label + 'は検索用フォルダーの外に置いてください。'};
+    ids[field] = match[1];
+  }
+  return ids;
+}
+
+function socialNavSaveAttachments_(fileId, ids) {
+  const sheet = socialNavAttachmentSheet_(true);
+  const count = sheet.getLastRow() - 1;
+  const rows = count ? sheet.getRange(2, 1, count, 3).getValues() : [];
+  const index = rows.findIndex(row => String(row[0]) === String(fileId));
+  const row = index < 0 ? [String(fileId), '', ''] : rows[index];
+  SOCIAL_NAV_ATTACHMENT_FIELDS.forEach(([field], offset) => {
+    if (Object.prototype.hasOwnProperty.call(ids, field)) row[offset + 1] = ids[field];
+  });
+  if (index < 0) sheet.appendRow(row);
+  else sheet.getRange(index + 2, 1, 1, 3).setValues([row]);
 }
 
 function socialNavVerifiedRequest_(envelope) {

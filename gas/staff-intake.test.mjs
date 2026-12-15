@@ -59,6 +59,15 @@ let shouldFailMove = false;
 let rangeWrites = 0;
 let existingSupportNotes = '以前の情報メモ';
 const visitorRows = [];
+const attachmentRows = [];
+const attachmentSheet = {
+  getLastRow: () => attachmentRows.length,
+  appendRow: row => attachmentRows.push(Array.from(row)),
+  getRange: (start, column, count) => ({
+    getValues: () => attachmentRows.slice(start - 1, start - 1 + count).map(row => row.slice()),
+    setValues: ([row]) => { attachmentRows[start - 1] = Array.from(row); },
+  }),
+};
 const viewers = new Set();
 const visitorSheet = {
   getLastRow: () => visitorRows.length,
@@ -122,8 +131,14 @@ const context = createContext({
     flush() {},
     create: () => visitorBook,
     openById: (id) => id === 'visitor-book' ? visitorBook : ({
-      insertSheet: () => { publicRows = []; return publicSheet(); },
-      getSheetByName: (name) => name === 'public_updates'
+      insertSheet: (name) => {
+        if (name === 'resource_attachments') return attachmentSheet;
+        publicRows = [];
+        return publicSheet();
+      },
+      getSheetByName: (name) => name === 'resource_attachments'
+        ? (attachmentRows.length ? attachmentSheet : null)
+        : name === 'public_updates'
         ? (publicRows ? publicSheet() : null)
         : ({
         getLastRow: () => changeRows.length,
@@ -365,4 +380,13 @@ assert.equal(publicWrite('saveMemo', { fileId, name: '偽名', publicDisplayName
 const namedUpdates = read('publicUpdates').entries;
 assert.equal(namedUpdates.find(entry => entry.message === '登録名付きの更新').displayName, 'テスト利用者');
 assert.equal(namedUpdates.find(entry => entry.message === '未登録の更新').displayName, '一般利用者');
+const attachmentUrl = 'https://drive.google.com/file/d/extra-pdf-1234/view';
+assert.equal(publicWrite('updateResource', { fileId, availabilityPdfUrl: attachmentUrl }).ok, false);
+parentId = 'supplementary-folder';
+assert.equal(publicWrite('updateResource', { fileId, availabilityPdfUrl: attachmentUrl, additionalPdfUrl: attachmentUrl }).ok, true);
+assert.equal(read('detail', { fileId }).item.availabilityPdfUrl, attachmentUrl);
+assert.equal(read('search').results[0].additionalPdfUrl, attachmentUrl);
+assert.equal(publicWrite('updateResource', { fileId, availabilityPdfUrl: '' }).ok, true);
+assert.equal(read('detail', { fileId }).item.availabilityPdfUrl, undefined);
+assert.equal(read('detail', { fileId }).item.additionalPdfUrl, attachmentUrl);
 console.log('PASS: GET write blocked, staff permissions, attribution, stable timeline, deletion/recovery, disabled AI, registration retry.');
