@@ -5,6 +5,7 @@ import GoogleStaffLogin from './GoogleStaffLogin';
 import { ResourceChangeForm, ResourceChangeQueue } from './ResourceChange';
 import { readVisitor } from './visitor-storage';
 import { driveFolderUrl } from './drive-folder';
+import { SupplementaryUpload } from './SupplementaryUpload';
 
 import { VisitorManagement, VisitorRegistration } from './Visitors';
 import { PublicUpdateFeed, PublicUpdateForm } from './PublicUpdates';
@@ -1318,6 +1319,16 @@ syncEditForm(refreshed.item);
                               className="inline-block rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold">
                               {label}PDFをアップロード
                             </a>
+                          )}
+                          {uploadFolders[field] && selectedResource.businessName && (
+                            <SupplementaryUpload key={selectedResource.fileId + field}
+                              field={field} label={label} folderId={uploadFolders[field]} businessName={selectedResource.businessName}
+                              onLink={async (url) => {
+                                const fileId = selectedResource.fileId;
+                                await updateResource({fileId, [field]: url}, undefined);
+                                setSelectedResource(current => current?.fileId === fileId ? {...current, [field]: url} : current);
+                                setResources(current => current.map(item => item.fileId === fileId ? {...item, [field]: url} : item));
+                              }} onLinked={url => setEditPdfLinks(current => ({...current, [field]: url}))} />
                           )}
                           <label className="block text-sm font-bold">
                             {label}のGoogle Driveリンク

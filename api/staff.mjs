@@ -11,7 +11,11 @@ export default async function handler(request, response) {
   if (!clientId || !secret || secret.length < 43) {
     return response.status(200).json({ ok: false, error: 'Googleログインの本番設定が完了していません。' });
   }
-  if (request.method === 'GET') return response.status(200).json({ ok: true, clientId });
+  if (request.method === 'GET') return response.status(200).json({
+    ok: true, clientId,
+    drivePickerApiKey: process.env.GOOGLE_DRIVE_PICKER_API_KEY || '',
+    drivePickerAppId: process.env.GOOGLE_DRIVE_PICKER_APP_ID || '',
+  });
   if (request.method !== 'POST') return response.status(405).json({ ok: false });
 
   const { credential, payload } = request.body || {};
