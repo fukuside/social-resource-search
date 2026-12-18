@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { authorizeUpload, connectUploadFolder, loadUploadConfig, newDriveFileId, uploadPdf } from './drive-upload';
+import { authorizeUpload, connectUploadFolder, loadUploadConfig, newDriveFileId, selectExistingPdf, uploadPdf } from './drive-upload';
 
 const cleanName = (value) => value.replace(/[\\/:*?"<>|_]/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -71,7 +71,26 @@ export function SupplementaryUpload({ field, label, folderId, businessName, onLi
       setFile(null);
       setMessage('PDFを保存し、この事業所に登録しました。');
     } catch (failure) {
-      setError(attempt.current?.url ? 'PDFは保存済みです。ひも付けを再試行してください。' : failure.message);
+      setError(attempt.current?.url ? 'PDFの保存は完了しました。登録を再試行してください。 ' + failure.message : failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function linkExisting() {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const token = await authorizeUpload(config);
+      await connectUploadFolder(config, folderId, token);
+      const url = await selectExistingPdf(config, folderId, token);
+      if (!url || !active.current) return;
+      await onLink(url);
+      if (active.current) onLinked(url);
+      setMessage('選んだPDFをこの事業所に登録しました。');
+    } catch (failure) {
+      setError(failure.message);
     } finally {
       setBusy(false);
     }
@@ -89,6 +108,10 @@ export function SupplementaryUpload({ field, label, folderId, businessName, onLi
       <input className="mt-2 block w-full font-normal" type="file" accept="application/pdf,.pdf"
         disabled={busy || Boolean(attempt.current)} onChange={event => { selectFile(event.target.files[0]); event.target.value = ''; }} />
     </label>
+    {!file && <button type="button" disabled={busy} onClick={linkExisting}
+      className="rounded-lg border border-sky-500 bg-white px-3 py-2 font-bold disabled:opacity-50">
+      {busy ? '確認中…' : 'DriveにあるPDFを登録'}
+    </button>}
     {file && <>
       <label className="block">
         {isAvailability ? '対象月' : '資料名'}

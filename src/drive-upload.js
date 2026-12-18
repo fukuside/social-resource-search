@@ -91,6 +91,24 @@ export async function connectUploadFolder(config, folderId, token) {
   if (!await hasFolderAccess(folderId, token)) throw new Error('選択したフォルダーの編集権限を確認できません。');
 }
 
+export function selectExistingPdf(config, folderId, token) {
+  const picker = window.google.picker;
+  return new Promise((resolve, reject) => {
+    const view = new picker.DocsView(picker.ViewId.PDFS)
+      .setParent(folderId).setMimeTypes('application/pdf').setMode(picker.DocsViewMode.LIST);
+    new picker.PickerBuilder().setAppId(config.drivePickerAppId).setDeveloperKey(config.drivePickerApiKey)
+      .setOAuthToken(token).addView(view).setLocale('ja').setTitle('事業所に登録するPDFを選択')
+      .setCallback(data => {
+        if (data.action === picker.Action.PICKED) {
+          const id = data.docs?.[0]?.id;
+          if (id) resolve('https://drive.google.com/file/d/' + encodeURIComponent(id) + '/view');
+          else reject(new Error('選んだPDFを確認できませんでした。'));
+        }
+        if (data.action === picker.Action.CANCEL) resolve('');
+      }).build().setVisible(true);
+  });
+}
+
 export async function uploadPdf(folderId, token, file, name, fileId) {
   const metadata = JSON.stringify({
     id: fileId, name, parents: [folderId], mimeType: 'application/pdf',

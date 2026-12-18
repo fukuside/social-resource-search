@@ -1317,7 +1317,7 @@ syncEditForm(refreshed.item);
                             <a href={`https://drive.google.com/drive/folders/${encodeURIComponent(uploadFolders[field])}`}
                               target="_blank" rel="noreferrer"
                               className="inline-block rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold">
-                              {label}PDFをアップロード
+                              Driveで{label}フォルダーを開く
                             </a>
                           )}
                           {uploadFolders[field] && selectedResource.businessName && (
@@ -1330,15 +1330,19 @@ syncEditForm(refreshed.item);
                                 setResources(current => current.map(item => item.fileId === fileId ? {...item, [field]: url} : item));
                               }} onLinked={url => setEditPdfLinks(current => ({...current, [field]: url}))} />
                           )}
-                          <label className="block text-sm font-bold">
+                          <details className="text-sm">
+                          <summary className="cursor-pointer font-bold">リンクを手動で変更・解除</summary>
+                          <label className="mt-2 block font-bold">
                             {label}のGoogle Driveリンク
                             <input type="url" value={editPdfLinks[field] || ''}
                               onChange={(event) => setEditPdfLinks(current => ({...current, [field]: event.target.value}))}
                               className="mt-1 block w-full rounded-xl border border-slate-200 px-3 py-2 font-normal" />
                           </label>
+                          <p className="mt-1 text-slate-600">変更したら「基本情報を保存」を押してください。</p>
+                          </details>
                         </div>
                       ))}
-                      <p className="text-sm text-slate-600">各資料の専用フォルダーにPDFをアップロードし、Driveのリンクを貼って保存してください。</p>
+                      <p className="text-sm text-slate-600">Driveに保存済みのPDFは「DriveにあるPDFを登録」から選ぶと、この事業所にひも付きます。</p>
                     </div>
                     <button
                     onClick={handleSaveEdit}
